@@ -3,7 +3,7 @@
 # 127.0.0.1.
 services:
   floci:
-    image: floci/floci:1.5.32
+    image: floci/floci:2.6.0
     environment:
       SERVICES: secretsmanager
     ports:
