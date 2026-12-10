@@ -1,6 +1,6 @@
 FROM ghcr.io/astral-sh/uv:0.13.7 AS uv
 
-FROM python:3.15.2-slim AS builder
+FROM python:3.16.0a2-slim AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN /uv-bin/uv export --format requirements.txt --extra postgres --extra mysql -
     pip install --no-cache-dir --no-deps .
 
 
-FROM python:3.15.2-slim AS runtime
+FROM python:3.16.0a2-slim AS runtime
 
 WORKDIR /app
 
