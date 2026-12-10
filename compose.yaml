@@ -1,0 +1,36 @@
+# Local playground: Canopus on aws_secrets against the Floci AWS emulator, with Redis for
+# the rate limiter. Local use only: the credentials are fixed and the ports are bound to
+# 127.0.0.1.
+services:
+  floci:
+    image: floci/floci:1.5.32
+    environment:
+      SERVICES: secretsmanager
+    ports:
+      - "127.0.0.1:4566:4566"
+
+  redis:
+    image: redis:8.10.3-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  canopus:
+    build: .
+    depends_on:
+      floci:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      CANOPUS_API_KEY: dev-key
+      CANOPUS_ROTATE_KEY: dev-rotate-key
+      CANOPUS_ROTATION_ENABLED: "true"
+      CANOPUS_ALLOW_KEY_BOOTSTRAP: "true"
+      CANOPUS_STORAGE_BACKEND: aws_secrets
+      CANOPUS_AWS_SECRET_NAME: canopus/keys/dev
+      CANOPUS_AWS_ENDPOINT_URL: http://floci:4566
+      CANOPUS_RATE_LIMIT_STORAGE_URI: redis://redis:6379
+    ports:
+      - "127.0.0.1:2107:2107"

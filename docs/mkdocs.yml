@@ -1,0 +1,45 @@
+site_name: Canopus
+site_description: Lightweight encryption as a service with key rotation and pluggable storage
+site_url: https://canopus.fayr.us
+repo_url: https://github.com/fayrus/canopus
+repo_name: fayrus/canopus
+
+docs_dir: .
+site_dir: ../site
+exclude_docs: |
+  requirements.in
+  requirements.txt
+
+theme:
+  name: material
+  palette:
+    scheme: default
+    primary: blue
+    accent: cyan
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - API: api.md
+  - Configuration: configuration.md
+  - How it works: how-it-works.md
+  - Storage backends: storage-backends.md
+  - Deployment:
+      - Overview: deployment.md
+      - AWS: deployment/aws.md
+  - Changelog: changelog.md

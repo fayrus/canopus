@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a bug or unexpected behavior
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not include secret values, tokens, or credentials anywhere in this report.**
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag, image tag, or commit (e.g. `v0.1.0`, `latest`, `sha-abc1234`)
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration (sanitized)
+      description: Relevant settings or environment variables — replace identifiers with placeholders and omit secret values.
+      render: shell
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Current behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Smallest set of steps needed to reproduce the issue.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log output, sanitized.
+      render: shell
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Operational impact (e.g. data not updated, service failing on every request).

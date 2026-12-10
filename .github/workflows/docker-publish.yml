@@ -1,0 +1,205 @@
+name: Build and Push Docker Image
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - ".github/**"
+      - "docs/**"
+      - "*.md"
+      - "sonar-project.properties"
+      - "compose*.yaml"
+  workflow_dispatch:
+    inputs:
+      allow_vulnerable_image:
+        description: "Allow publishing when Trivy finds fixable HIGH or CRITICAL vulnerabilities"
+        required: false
+        default: false
+        type: boolean
+      allow_version_overwrite:
+        description: "Allow replacing an image tag that is already published for this version"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  version:
+    needs: test
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      minor: ${{ steps.version.outputs.minor }}
+      major: ${{ steps.version.outputs.major }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read version
+        id: version
+        run: |
+          RAW_VERSION=$(sed -nE 's/^__version__ = "([^"]+)"$/\1/p' canopus/version.py)
+          test -n "$RAW_VERSION"
+          VERSION="v$RAW_VERSION"
+          {
+            echo "version=$VERSION"
+            echo "major=$(echo "$VERSION" | grep -oP 'v\d+')"
+            echo "minor=$(echo "$VERSION" | grep -oP 'v\d+\.\d+')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Refuse to overwrite a published version
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.allow_version_overwrite) }}
+        env:
+          IMAGE: fayrus/canopus:${{ steps.version.outputs.version }}
+        run: |
+          if output=$(docker manifest inspect "$IMAGE" 2>&1); then
+            echo "::error::$IMAGE is already published. Bump canopus/version.py."
+            exit 1
+          fi
+          if ! grep -q 'no such manifest' <<< "$output"; then
+            echo "::error::Could not check whether $IMAGE exists: $output"
+            exit 1
+          fi
+
+  scan:
+    needs: version
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image for security scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: fayrus/canopus:${{ needs.version.outputs.version }}
+          pull: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: fayrus/canopus:${{ needs.version.outputs.version }}
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          version: v0.76.2
+          exit-code: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_vulnerable_image && '0' || '1' }}
+
+      - name: Upload Trivy results to GitHub Security
+        if: ${{ always() && !github.event.repository.private }}
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-${{ matrix.platform }}
+
+  publish:
+    needs: [version, scan]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 2
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: fayrus/canopus
+          tags: |
+            type=raw,value=latest
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=${{ needs.version.outputs.minor }}
+            type=raw,value=${{ needs.version.outputs.major }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          pull: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create git tag
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # A failed lookup stops the step instead of reading as "no tag".
+          existing=$(git ls-remote --tags origin "refs/tags/$VERSION")
+          if [ -z "$existing" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag "$VERSION"
+            git push origin "$VERSION"
+          fi
+
+      - name: Check if README changed
+        id: readme
+        run: |
+          # The first commit has no parent, so its README always counts as changed.
+          if ! git rev-parse --quiet --verify HEAD~1 >/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif grep -qx "README.md" <<< "$(git diff --name-only HEAD~1 HEAD)"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update Docker Hub description
+        if: steps.readme.outputs.changed == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: fayrus/canopus
